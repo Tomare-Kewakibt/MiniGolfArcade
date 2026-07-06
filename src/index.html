@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Mini Golf Arcade</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Canvas is always behind, but interactions are captured correctly -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- SPLASH SCREEN -->
+  <div id="splash-screen" class="ui-screen active">
+    <div class="splash-content">
+      <h2 class="splash-subtitle">AXUMIT STUDIOS</h2>
+      <div class="logo-container">
+        <div class="neon-circle"></div>
+        <div class="neon-golf-ball"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN MENU -->
+  <div id="main-menu" class="ui-screen">
+    <div class="menu-content">
+      <h1 class="menu-title">MINI GOLF<br><span class="neon-text">ARCADE</span></h1>
+      <p class="menu-subtitle">Master the fields, score higher and enjoy.</p>
+      
+      <div class="button-container">
+        <button id="new-game-btn" class="menu-btn primary-btn">NEW GAME</button>
+        <button id="resume-menu-btn" class="menu-btn secondary-btn" style="border-color: var(--neon-cyan); color: var(--neon-cyan)">RESUME / STAGES</button>
+        <button id="settings-menu-btn" class="menu-btn secondary-btn" style="border-color: var(--neon-purple); color: var(--neon-purple)">SETTINGS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME HUD (VISIBLE DURING GAMEPLAY) -->
+  <div id="game-hud">
+    <div class="hud-item">
+      <span class="hud-label">SCORE</span>
+      <span id="hud-score" class="hud-value">0</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">LEVEL</span>
+      <span id="hud-level" class="hud-value">1</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">STROKES</span>
+      <span id="hud-strokes" class="hud-value">3</span>
+    </div>
+    <button id="pause-hud-btn" class="hud-item hud-btn-interactive" style="border: 1px solid rgba(255, 0, 127, 0.3);">
+      <span class="hud-label" style="color: var(--neon-pink);">PAUSE</span>
+      <span class="hud-value" style="color: var(--neon-pink); font-size: 1rem; line-height: 1;">⏸</span>
+    </button>
+  </div>
+
+  <!-- PAUSE SCREEN -->
+  <div id="pause-screen" class="ui-screen">
+    <div class="menu-content">
+      <h1 class="menu-title">GAME <span class="neon-text" style="color: var(--neon-cyan); text-shadow: 0 0 10px var(--neon-cyan)">PAUSED</span></h1>
+      <p class="menu-subtitle">Take a breath, adjust your focus.</p>
+      
+      <div class="button-container">
+        <button id="resume-play-btn" class="menu-btn primary-btn" style="background-color: var(--neon-cyan); box-shadow: 0 0 15px rgba(0, 240, 255, 0.4)">RESUME</button>
+        <button id="restart-level-btn" class="menu-btn secondary-btn" style="border-color: var(--neon-green); color: var(--neon-green)">RESTART LEVEL</button>
+        <button id="pause-settings-btn" class="menu-btn secondary-btn" style="border-color: var(--neon-purple); color: var(--neon-purple)">SETTINGS</button>
+        <button id="quit-to-menu-btn" class="menu-btn secondary-btn">QUIT TO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS SCREEN -->
+  <div id="settings-screen" class="ui-screen">
+    <div class="menu-content" style="max-width: 400px; width: 90%;">
+      <h1 class="menu-title">SETT<span class="neon-text">INGS</span></h1>
+      <p class="menu-subtitle">Customize audio sounds and visual theme.</p>
+      
+      <div class="settings-options" style="margin-bottom: 2rem; display: flex; flex-direction: column; gap: 1.2rem; width: 100%;">
+        <div class="setting-row" style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); padding: 0.8rem 1rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05);">
+          <span style="font-size: 0.95rem; font-weight: bold; letter-spacing: 1px; color: var(--text-secondary);">AUDIO SOUNDS</span>
+          <button id="settings-sound-btn" class="menu-btn" style="margin: 0; padding: 0.5rem 1rem; width: auto; min-width: 100px; font-size: 0.85rem; border-color: var(--neon-pink); color: var(--neon-pink);">ON</button>
+        </div>
+        <div class="setting-row" style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); padding: 0.8rem 1rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05);">
+          <span style="font-size: 0.95rem; font-weight: bold; letter-spacing: 1px; color: var(--text-secondary);">VISUAL THEME</span>
+          <button id="settings-theme-btn" class="menu-btn" style="margin: 0; padding: 0.5rem 1rem; width: auto; min-width: 110px; font-size: 0.85rem; border-color: var(--neon-green); color: var(--neon-green);">MODERN</button>
+        </div>
+      </div>
+
+      <div class="button-container">
+        <button id="settings-back-btn" class="menu-btn primary-btn" style="background-color: var(--neon-cyan); box-shadow: 0 0 15px rgba(0, 240, 255, 0.4)">BACK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROADMAP SCREEN -->
+  <div id="roadmap-screen" class="ui-screen">
+    <div class="menu-content" style="max-width: 480px; width: 92%; max-height: 85vh; display: flex; flex-direction: column;">
+      <h1 class="menu-title" style="font-size: 2rem; margin-bottom: 0.5rem;">CHOOSE <span class="neon-text">STAGE</span></h1>
+      <p class="menu-subtitle" style="margin-bottom: 1rem; font-size: 0.9rem;">Current Trial Capacity: <span id="roadmap-capacity" style="color: var(--neon-green); font-weight: bold;">3</span></p>
+      
+      <div id="roadmap-container" style="flex: 1; overflow-y: auto; margin-bottom: 1.5rem; padding-right: 5px;">
+        <!-- Javascript will inject the level nodes here dynamically -->
+      </div>
+
+      <div class="button-container">
+        <button id="roadmap-back-btn" class="menu-btn secondary-btn">BACK TO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER SCREEN -->
+  <div id="game-over-screen" class="ui-screen">
+    <div class="menu-content">
+      <h1 class="game-over-title">GAME OVER</h1>
+      
+      <div class="score-summary">
+        <div class="summary-row">
+          <span>FINAL SCORE:</span>
+          <span id="final-score" class="neon-text-cyan">0</span>
+        </div>
+        <div class="summary-row">
+          <span>BEST SCORE:</span>
+          <span id="high-score" class="neon-text-purple">0</span>
+        </div>
+      </div>
+
+      <div class="button-container">
+        <button id="restart-btn" class="menu-btn primary-btn">RESTART GAME</button>
+        <button id="back-to-menu-btn" class="menu-btn secondary-btn">BACK TO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/script.js"></script>
+</body>
+</html>

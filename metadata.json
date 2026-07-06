@@ -1,0 +1,6 @@
+{
+  "name": "Mini Golf Arcade",
+  "description": "Master the fields, score higher and enjoy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
