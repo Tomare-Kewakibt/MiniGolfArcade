@@ -242,54 +242,79 @@ function renderRoadmap() {
   capacityEl.innerText = currentMaxStrokes;
   container.innerHTML = '';
   
-  // Create grid of 12 levels
-  const totalLevels = 12;
-  const grid = document.createElement('div');
-  grid.className = 'roadmap-grid';
-  
-  for (let i = 1; i <= totalLevels; i++) {
-    const node = document.createElement('div');
-    node.className = 'roadmap-node';
-    
-    const isUnlocked = i <= unlockedLevel;
-    const isActive = i === unlockedLevel;
-    
-    if (isUnlocked) {
-      node.classList.add('unlocked');
-      if (isActive) {
-        node.classList.add('active-node');
+  const totalLevels = 100;
+  let activeNodeElement = null;
+
+  const tiers = [
+    { start: 1, end: 19, name: "TIER 1: BEGINNER GREENS", tag: "STATIONARY & SLIDERS" },
+    { start: 20, end: 49, name: "TIER 2: PENALTY HAZARDS", tag: "-1 STROKE & ORIGIN TRAPS" },
+    { start: 50, end: 74, name: "TIER 3: DYNAMIC SHIFTING HOLE", tag: "SHIFT HOLE & -5 TRIALS" },
+    { start: 75, end: 100, name: "TIER 4: MOVING TARGET HOLE", tag: "MOVING HOLE & -10 REGRESS" }
+  ];
+
+  tiers.forEach(tier => {
+    // Tier Header
+    const header = document.createElement('div');
+    header.className = 'roadmap-tier-header';
+    header.innerHTML = `<span>${tier.name}</span><span class="roadmap-tier-tag">${tier.tag}</span>`;
+    container.appendChild(header);
+
+    // Tier Grid
+    const grid = document.createElement('div');
+    grid.className = 'roadmap-grid';
+
+    for (let i = tier.start; i <= tier.end; i++) {
+      const node = document.createElement('div');
+      node.className = 'roadmap-node';
+      
+      const isUnlocked = i <= unlockedLevel;
+      const isActive = i === unlockedLevel;
+      
+      if (isUnlocked) {
+        node.classList.add('unlocked');
+        if (isActive) {
+          node.classList.add('active-node');
+          activeNodeElement = node;
+        }
       }
+      
+      const numSpan = document.createElement('span');
+      numSpan.className = 'roadmap-node-num';
+      numSpan.innerText = i;
+      node.appendChild(numSpan);
+      
+      const statusSpan = document.createElement('span');
+      statusSpan.className = 'roadmap-node-status';
+      
+      if (isActive) {
+        statusSpan.innerText = 'PLAY';
+      } else if (isUnlocked) {
+        statusSpan.innerText = 'CLEAR';
+      } else {
+        statusSpan.innerText = '🔒';
+      }
+      node.appendChild(statusSpan);
+      
+      if (isUnlocked) {
+        node.addEventListener('click', () => {
+          soundManager.playTick();
+          changeState(AppState.GAME);
+          activeGameInstance = createGame(i, savedScore, currentMaxStrokes);
+        });
+      }
+      
+      grid.appendChild(node);
     }
-    
-    const numSpan = document.createElement('span');
-    numSpan.className = 'roadmap-node-num';
-    numSpan.innerText = i;
-    node.appendChild(numSpan);
-    
-    const statusSpan = document.createElement('span');
-    statusSpan.className = 'roadmap-node-status';
-    
-    if (isActive) {
-      statusSpan.innerText = 'PLAY';
-    } else if (isUnlocked) {
-      statusSpan.innerText = 'CLEAR';
-    } else {
-      statusSpan.innerText = '🔒';
-    }
-    node.appendChild(statusSpan);
-    
-    if (isUnlocked) {
-      node.addEventListener('click', () => {
-        soundManager.playTick();
-        changeState(AppState.GAME);
-        activeGameInstance = createGame(i, savedScore, currentMaxStrokes);
-      });
-    }
-    
-    grid.appendChild(node);
+
+    container.appendChild(grid);
+  });
+
+  // Auto-scroll to active node
+  if (activeNodeElement) {
+    setTimeout(() => {
+      activeNodeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
   }
-  
-  container.appendChild(grid);
 }
 
 // Initial Loading Setup
@@ -452,6 +477,7 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
   let dragCurrentX = 0;
   let dragCurrentY = 0;
   let lastAimAngle = -Math.PI / 2;
+  let wasMovingLastFrame = false;
 
   // Smooth visual state of the golf club
   const club = {
@@ -483,13 +509,97 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
   window.addEventListener('resize', handleResize);
   handleResize();
 
-  // Helper wall builders
+  // Helper wall and hazard builders
   function addWall(x, y, w, h) {
-    return { x, y, w, h, vx: 0, vy: 0, minX: 0, maxX: 0, isMoving: false };
+    return { type: 'wall', x, y, w, h, vx: 0, vy: 0, minX: 0, maxX: 0, isMoving: false, cooldown: 0 };
   }
 
   function addMovingWall(x, y, w, h, vx, vy, minX, maxX) {
-    return { x, y, w, h, vx, vy, minX, maxX, isMoving: true };
+    return { type: 'wall', x, y, w, h, vx, vy, minX, maxX, isMoving: true, cooldown: 0 };
+  }
+
+  function addPenaltyTrap(x, y, w, h, penaltyType = 'stroke') {
+    return { type: penaltyType, x, y, w, h, vx: 0, vy: 0, minX: 0, maxX: 0, isMoving: false, cooldown: 0 };
+  }
+
+  function addMovingPenaltyTrap(x, y, w, h, vx, vy, minX, maxX, penaltyType = 'stroke') {
+    return { type: penaltyType, x, y, w, h, vx, vy, minX, maxX, isMoving: true, cooldown: 0 };
+  }
+
+  // Deterministic procedural level obstacle builder (Levels 1 - 100)
+  function buildLevelObstacles(lvl) {
+    const list = [];
+    if (lvl === 1) {
+      // Clear open green
+    } else if (lvl === 2) {
+      list.push(addWall(V_WIDTH / 2 - 80, V_HEIGHT / 2 - 10, 160, 20));
+    } else if (lvl === 3) {
+      list.push(addMovingWall(30, V_HEIGHT / 2 - 10, 120, 20, 2.2, 0, 30, V_WIDTH - 150));
+    } else if (lvl === 4) {
+      list.push(addWall(0, V_HEIGHT / 2 - 30, 160, 20));
+      list.push(addWall(V_WIDTH - 160, V_HEIGHT / 2 - 30, 160, 20));
+    } else if (lvl === 5) {
+      list.push(addWall(V_WIDTH / 2 - 40, V_HEIGHT / 2 - 40, 80, 80));
+      list.push(addMovingWall(30, V_HEIGHT / 2 - 140, 90, 18, 2.8, 0, 30, V_WIDTH - 120));
+    } else {
+      // Deterministic layout generator based on level number
+      const numRows = Math.min(5, 2 + Math.floor((lvl - 5) / 18));
+      for (let i = 0; i < numRows; i++) {
+        const rowY = 210 + i * 90;
+        
+        // Simple deterministic pseudo-random seed
+        const seed = lvl * 173 + i * 37;
+        const p1 = Math.abs(Math.sin(seed * 0.1));
+        const p2 = Math.abs(Math.sin(seed * 0.2));
+        const p3 = Math.abs(Math.sin(seed * 0.3));
+
+        const w = 70 + Math.floor(p2 * 60);
+        const speed = 1.8 + (lvl * 0.03) + p3 * 1.5;
+        const dir = (i % 2 === 0) ? 1 : -1;
+
+        if (lvl >= 20 && lvl < 50) {
+          // Tier 2: Introduces Red Stroke Traps (-1 stroke) & Blue Origin Traps
+          if (p1 < 0.35) {
+            list.push(addPenaltyTrap(V_WIDTH / 2 - w / 2, rowY, w, 22, 'stroke'));
+          } else if (p1 < 0.60) {
+            list.push(addPenaltyTrap(V_WIDTH / 2 - w / 2, rowY, w, 22, 'origin'));
+          } else {
+            list.push(addMovingWall(V_WIDTH / 2 - w / 2, rowY, w, 20, speed * dir, 0, 25, V_WIDTH - w - 25));
+          }
+        } else if (lvl >= 50 && lvl < 75) {
+          // Tier 3: Introduces Purple Capacity Traps (-5 trials) & Regress Traps
+          if (p1 < 0.28) {
+            list.push(addMovingPenaltyTrap(25, rowY, w, 22, speed * dir, 0, 25, V_WIDTH - w - 25, 'stroke'));
+          } else if (p1 < 0.52) {
+            list.push(addPenaltyTrap(V_WIDTH / 2 - w / 2, rowY, w, 22, 'capacity'));
+          } else if (p1 < 0.72) {
+            list.push(addPenaltyTrap(V_WIDTH / 2 - w / 2, rowY, w, 22, 'origin'));
+          } else {
+            list.push(addMovingWall(V_WIDTH / 2 - w / 2, rowY, w, 20, speed * dir, 0, 25, V_WIDTH - w - 25));
+          }
+        } else if (lvl >= 75) {
+          // Tier 4: Moving target hole + high density hazards
+          if (p1 < 0.30) {
+            list.push(addMovingPenaltyTrap(25, rowY, w, 22, speed * dir, 0, 25, V_WIDTH - w - 25, 'capacity'));
+          } else if (p1 < 0.60) {
+            list.push(addMovingPenaltyTrap(25, rowY, w, 22, speed * dir * -1, 0, 25, V_WIDTH - w - 25, 'regress'));
+          } else if (p1 < 0.80) {
+            list.push(addPenaltyTrap(V_WIDTH / 2 - w / 2, rowY, w, 22, 'origin'));
+          } else {
+            list.push(addMovingWall(V_WIDTH / 2 - w / 2, rowY, w, 20, speed * dir, 0, 25, V_WIDTH - w - 25));
+          }
+        } else {
+          // Tier 1 (levels 6 - 19)
+          list.push(addMovingWall(V_WIDTH / 2 - w / 2, rowY, w, 20, speed * dir, 0, 25, V_WIDTH - w - 25));
+        }
+      }
+
+      if (lvl >= 8 && lvl < 75) {
+        // Front guardian wall
+        list.push(addWall(V_WIDTH / 2 - 30, hole.y + 45, 60, 16));
+      }
+    }
+    return list;
   }
 
   // Generate layouts
@@ -517,43 +627,9 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
     // Reposition hole in upper layout area
     hole.x = 90 + Math.random() * (V_WIDTH - 180);
     hole.y = 100 + Math.random() * 120;
+    hole.isMoving = (level >= 75);
 
-    obstacles = [];
-
-    // Progressive layouts
-    if (level === 2) {
-      obstacles.push(addWall(V_WIDTH / 2 - 80, V_HEIGHT / 2 - 10, 160, 20));
-    }
-    else if (level === 3) {
-      obstacles.push(addMovingWall(30, V_HEIGHT / 2 - 10, 120, 20, 2, 0, 30, V_WIDTH - 150));
-    }
-    else if (level === 4) {
-      // Slit gates
-      obstacles.push(addWall(0, V_HEIGHT / 2 - 30, 160, 20));
-      obstacles.push(addWall(V_WIDTH - 160, V_HEIGHT / 2 - 30, 160, 20));
-    }
-    else if (level === 5) {
-      // Center hazard + slider
-      obstacles.push(addWall(V_WIDTH / 2 - 40, V_HEIGHT / 2 - 40, 80, 80));
-      obstacles.push(addMovingWall(30, V_HEIGHT / 2 - 140, 90, 18, 2.8, 0, 30, V_WIDTH - 120));
-    }
-    else if (level >= 6) {
-      // Dynamic scaling bento grid styles
-      const itemsCount = Math.min(3, Math.floor(level / 2));
-      for (let i = 0; i < itemsCount; i++) {
-        const h = 20;
-        const w = 90 + Math.random() * 70;
-        const y = 240 + i * 110;
-        const speed = 1.6 + (level * 0.08) + Math.random() * 1.5;
-        const dir = i % 2 === 0 ? 1 : -1;
-        obstacles.push(addMovingWall(V_WIDTH / 2 - w / 2, y, w, h, speed * dir, 0, 25, V_WIDTH - w - 25));
-      }
-
-      if (level >= 8) {
-        // Front guardian wall close to the hole
-        obstacles.push(addWall(V_WIDTH / 2 - 25, hole.y + 45, 50, 15));
-      }
-    }
+    obstacles = buildLevelObstacles(level);
 
     // Refresh metrics on screen
     hudScore.innerText = score;
@@ -580,35 +656,16 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
   function handleStart(coords) {
     if (ball.vx !== 0 || ball.vy !== 0 || ball.isSinking) return;
 
-    // Direct distance from the ball
-    const distToBall = Math.hypot(coords.x - ball.x, coords.y - ball.y);
-
-    if (distToBall < 45) {
-      // Toggle aiming mode
-      aimingTriggered = !aimingTriggered;
-      if (aimingTriggered) {
-        soundManager.playTick();
-        isDragging = true;
-        dragStartX = coords.x;
-        dragStartY = coords.y;
-        dragCurrentX = coords.x;
-        dragCurrentY = coords.y;
-        ball.isAiming = true;
-      } else {
-        soundManager.playTick();
-        isDragging = false;
-        ball.isAiming = false;
-      }
-    } else {
-      // Clicked elsewhere on field
-      if (aimingTriggered) {
-        isDragging = true;
-        dragStartX = coords.x;
-        dragStartY = coords.y;
-        dragCurrentX = coords.x;
-        dragCurrentY = coords.y;
-        ball.isAiming = true;
-      }
+    // Controlling area is the bottom half of the virtual screen (coords.y >= V_HEIGHT / 2)
+    if (coords.y >= V_HEIGHT / 2) {
+      soundManager.playTick();
+      isDragging = true;
+      aimingTriggered = true;
+      ball.isAiming = true;
+      dragStartX = coords.x;
+      dragStartY = coords.y;
+      dragCurrentX = coords.x;
+      dragCurrentY = coords.y;
     }
   }
 
@@ -621,6 +678,8 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
   function handleEnd() {
     if (!isDragging) return;
     isDragging = false;
+    ball.isAiming = false;
+    aimingTriggered = false;
 
     // Slingshot vector starts at drag starting point and extends to current position
     const dx = dragStartX - dragCurrentX;
@@ -628,11 +687,13 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
     const dist = Math.hypot(dx, dy);
 
     if (dist > 10) {
-      // Freeze golf stick at launch position
+      const angle = Math.atan2(dy, dx);
+
+      // Freeze golf stick at launch impact position (perpendicular right angle right behind ball)
       club.anchorX = ball.x;
       club.anchorY = ball.y;
-      club.anchorAngle = club.angle;
-      club.anchorDist = club.dist;
+      club.anchorAngle = angle + Math.PI / 2;
+      club.anchorDist = ball.radius + 12;
       club.isDeparted = true;
 
       // Launch ball!
@@ -641,7 +702,6 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
       const maxSpeed = 16.5;
       const speed = pct * maxSpeed;
 
-      const angle = Math.atan2(dy, dx);
       ball.vx = Math.cos(angle) * speed;
       ball.vy = Math.sin(angle) * speed;
 
@@ -649,13 +709,6 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
       hudStrokes.innerText = strokes;
 
       soundManager.playPutt();
-      
-      // Clear aiming trigger state on successful launch
-      aimingTriggered = false;
-      ball.isAiming = false;
-    } else {
-      // Short click/drag is preserved as a trigger toggle action without launch
-      ball.isAiming = aimingTriggered;
     }
   }
 
@@ -724,8 +777,12 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
   function tick() {
     if (!isPlaying) return;
 
-    // Increment hole animations
+    // Increment hole animations & handle moving hole (Level 75+)
     hole.pulse = (hole.pulse + 0.05) % (Math.PI * 2);
+    if (hole.isMoving) {
+      hole.x = V_WIDTH / 2 + Math.sin(Date.now() * 0.002) * 115;
+      hole.y = 120 + Math.cos(Date.now() * 0.0016) * 25;
+    }
 
     // Update notifications
     notifications.forEach(n => {
@@ -733,8 +790,9 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
     });
     notifications = notifications.filter(n => n.life > 0);
 
-    // Update moving obstacles
+    // Update moving obstacles and cooldowns
     obstacles.forEach(obs => {
+      if (obs.cooldown > 0) obs.cooldown--;
       if (obs.isMoving) {
         obs.x += obs.vx;
         obs.y += obs.vy;
@@ -802,6 +860,25 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
     ball.vx *= 0.982;
     ball.vy *= 0.982;
 
+    const isBallMoving = (Math.abs(ball.vx) > 0.02 || Math.abs(ball.vy) > 0.02);
+
+    // Dynamic Hole Repositioning after each shot/trial for middle levels (50 - 74)
+    if (wasMovingLastFrame && !isBallMoving && !ball.isSinking) {
+      if (level >= 50 && level < 75 && strokes > 0) {
+        hole.x = 90 + Math.random() * (V_WIDTH - 180);
+        hole.y = 80 + Math.random() * 120;
+        notifications.push({
+          text: "HOLE REPOSITIONED!",
+          color: "#00f0ff",
+          y: V_HEIGHT / 2 - 30,
+          life: 60,
+          scale: 1.0
+        });
+        soundManager.playBounce();
+      }
+    }
+    wasMovingLastFrame = isBallMoving;
+
     // Check rest speed
     if (Math.hypot(ball.vx, ball.vy) < 0.16) {
       ball.vx = 0;
@@ -809,7 +886,48 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
 
       // Fail check
       if (strokes <= 0 && !ball.isSinking) {
-        terminateGame();
+        if (level >= 75) {
+          // Reset trial capacity to initial state (3 trials), reset game 10+ levels back
+          maxStrokes = 3;
+          level = Math.max(1, level - 10);
+          strokes = maxStrokes;
+          localStorage.setItem('minigolf_unlocked_level', level.toString());
+          localStorage.setItem('minigolf_max_strokes', maxStrokes.toString());
+          generateLevel();
+          notifications.push({
+            text: "CRITICAL FAIL: -10 LEVELS!",
+            color: "#ff0055",
+            y: V_HEIGHT / 2 - 20,
+            life: 90,
+            scale: 1.2
+          });
+          notifications.push({
+            text: "TRIALS RESET TO 3",
+            color: "#00f0ff",
+            y: V_HEIGHT / 2 + 15,
+            life: 90,
+            scale: 1.0
+          });
+          soundManager.playGameOver();
+        } else if (level >= 50) {
+          // Regress game a few levels (-3), decrease trial capacity
+          maxStrokes = Math.max(1, maxStrokes - 2);
+          level = Math.max(1, level - 3);
+          strokes = maxStrokes;
+          localStorage.setItem('minigolf_unlocked_level', level.toString());
+          localStorage.setItem('minigolf_max_strokes', maxStrokes.toString());
+          generateLevel();
+          notifications.push({
+            text: "FAIL: -3 LEVELS!",
+            color: "#ff0055",
+            y: V_HEIGHT / 2 - 10,
+            life: 80,
+            scale: 1.1
+          });
+          soundManager.playGameOver();
+        } else {
+          terminateGame();
+        }
         return;
       }
     }
@@ -869,6 +987,40 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
           ball.y += normY * penetration;
         }
 
+        // Handle Hazard Penalties
+        if (obs.cooldown <= 0 && obs.type !== 'wall') {
+          obs.cooldown = 25; // 25 frames delay
+          if (obs.type === 'stroke') {
+            strokes = Math.max(0, strokes - 1);
+            hudStrokes.innerText = strokes;
+            notifications.push({ text: "-1 STROKE PENALTY!", color: "#ff0055", y: ball.y - 30, life: 60, scale: 0.9 });
+            soundManager.playBounce();
+          } else if (obs.type === 'origin') {
+            ball.x = V_WIDTH / 2;
+            ball.y = V_HEIGHT - 120;
+            ball.vx = 0;
+            ball.vy = 0;
+            notifications.push({ text: "RETURN TO ORIGIN!", color: "#00f0ff", y: ball.y - 30, life: 60, scale: 0.9 });
+            soundManager.playBounce();
+            return;
+          } else if (obs.type === 'capacity') {
+            maxStrokes = Math.max(1, maxStrokes - 5);
+            strokes = Math.min(strokes, maxStrokes);
+            hudStrokes.innerText = strokes;
+            localStorage.setItem('minigolf_max_strokes', maxStrokes.toString());
+            notifications.push({ text: "CAPACITY -5 TRIALS!", color: "#9d00ff", y: ball.y - 30, life: 70, scale: 1.0 });
+            soundManager.playBounce();
+          } else if (obs.type === 'regress') {
+            level = Math.max(1, level - 3);
+            strokes = maxStrokes;
+            localStorage.setItem('minigolf_unlocked_level', level.toString());
+            generateLevel();
+            notifications.push({ text: "LEVEL REGRESSED -3!", color: "#ff0033", y: V_HEIGHT / 2, life: 80, scale: 1.1 });
+            soundManager.playBounce();
+            return;
+          }
+        }
+
         // Reflect ball velocity and bounce
         const dot = ball.vx * normX + ball.vy * normY;
         ball.vx = (ball.vx - 2 * dot * normX) * 0.82;
@@ -878,7 +1030,7 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
           ball.vx += obs.vx * 0.25;
           ball.vy += obs.vy * 0.25;
 
-          // Sandwich/squeeze detection: check if ball is pinched between moving obstacle and a boundary wall or another obstacle
+          // Sandwich/squeeze detection
           const margin = 3;
           const isNearWallL = (ball.x - ball.radius <= wallL + margin);
           const isNearWallR = (ball.x + ball.radius >= wallR - margin);
@@ -900,13 +1052,9 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
           }
 
           if (isNearWallL || isNearWallR || isNearWallT || isNearWallB || isNearOtherObs) {
-            // Determine squeeze direction. All standard sliding rods move horizontally.
-            // If the obstacle is moving mostly horizontally, the squeeze is horizontal (X-axis).
-            // If it is moving mostly vertically, the squeeze is vertical (Y-axis).
             const isHorizontalSqueeze = Math.abs(obs.vx) >= Math.abs(obs.vy);
 
             if (isHorizontalSqueeze) {
-              // Horizontal squeeze: Escape vertically along the Y-axis!
               const goUp = ball.y < (obs.y + obs.h / 2);
               if (goUp) {
                 ball.y = obs.y - ball.radius - 6;
@@ -916,7 +1064,6 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
                 ball.vy = 6.5;
               }
               
-              // Also add a push away from the wall/obstacle boundary so it doesn't clip
               if (isNearWallL) {
                 ball.vx = 5;
               } else if (isNearWallR) {
@@ -925,7 +1072,6 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
                 ball.vx = ball.x < (otherObs.x + otherObs.w / 2) ? -5 : 5;
               }
             } else {
-              // Vertical squeeze: Escape horizontally along the X-axis!
               const goLeft = ball.x < (obs.x + obs.w / 2);
               if (goLeft) {
                 ball.x = obs.x - ball.radius - 6;
@@ -935,7 +1081,6 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
                 ball.vx = 6.5;
               }
 
-              // Also add a push away from the wall/obstacle boundary so it doesn't clip
               if (isNearWallT) {
                 ball.vy = 5;
               } else if (isNearWallB) {
@@ -974,9 +1119,10 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
       club.x = club.anchorX - Math.cos(club.anchorAngle) * club.anchorDist;
       club.y = club.anchorY - Math.sin(club.anchorAngle) * club.anchorDist;
     } else {
-      // Smoothly update the golf club's target angle and target distance relative to the ball
       let targetAngle = lastAimAngle;
       let targetDist = ball.radius + 18;
+      let targetClubX = ball.x - Math.cos(targetAngle) * targetDist;
+      let targetClubY = ball.y - Math.sin(targetAngle) * targetDist;
 
       if (aimingTriggered) {
         if (isDragging) {
@@ -984,38 +1130,58 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
           const dy = dragStartY - dragCurrentY;
           const dragDist = Math.hypot(dx, dy);
           if (dragDist > 10) {
-            targetAngle = Math.atan2(dy, dx);
-            lastAimAngle = targetAngle;
-            // Pull back club based on drag distance
-            targetDist = ball.radius + 14 + Math.min(dragDist, 150) * 0.45;
+            const aimAngle = Math.atan2(dy, dx);
+            lastAimAngle = aimAngle;
+
+            const maxDrag = 150;
+            const powerPct = Math.min(dragDist, maxDrag) / maxDrag;
+
+            // 1. Right angle perpendicular base orientation to aiming dots and opposite line
+            const baseRightAngle = aimAngle + Math.PI / 2;
+
+            // 2. Parabolic movement along opposite line (opposite to aiming direction)
+            // Quadratic pullback distance along the opposite line
+            const backDist = (ball.radius + 12) + powerPct * 18 + (powerPct * powerPct) * 58;
+
+            // Parabolic lateral arc offset as the stick leg swings back
+            const lateralArc = (powerPct * powerPct) * 22;
+
+            // Perpendicular unit vector relative to aim direction
+            const perpX = -Math.sin(aimAngle);
+            const perpY = Math.cos(aimAngle);
+
+            // Handle/head positioned parallel to the ball, moving along opposite line in a parabolic curve
+            targetClubX = ball.x - Math.cos(aimAngle) * backDist + perpX * lateralArc;
+            targetClubY = ball.y - Math.sin(aimAngle) * backDist + perpY * lateralArc;
+
+            // 3. Pivoting angle starting at right angle and pivoting parabolically with power
+            const parabolicPivot = (powerPct * powerPct) * (Math.PI * 0.32);
+            targetAngle = baseRightAngle + parabolicPivot;
           }
         } else {
-          // Hover behind the ball with a gentle breathing pulse
-          targetAngle = lastAimAngle;
-          targetDist = ball.radius + 16 + Math.sin(Date.now() * 0.005) * 1.5;
+          // Hover parallel behind the ball at right angle to aim direction
+          targetAngle = lastAimAngle + Math.PI / 2;
+          targetDist = ball.radius + 14 + Math.sin(Date.now() * 0.005) * 1.5;
+          targetClubX = ball.x - Math.cos(lastAimAngle) * targetDist;
+          targetClubY = ball.y - Math.sin(lastAimAngle) * targetDist;
         }
       } else {
         // Rest nicely at an elegant resting angle on the up-right side of the ball
         targetAngle = -Math.PI / 4;
         targetDist = ball.radius + 18;
+        targetClubX = ball.x - Math.cos(targetAngle) * targetDist;
+        targetClubY = ball.y - Math.sin(targetAngle) * targetDist;
       }
 
-      // Shortest circular arc interpolation
+      // Shortest circular arc interpolation for club angle
       let diff = targetAngle - club.angle;
       while (diff < -Math.PI) diff += Math.PI * 2;
       while (diff > Math.PI) diff -= Math.PI * 2;
-      club.angle += diff * 0.16;
+      club.angle += diff * 0.22;
 
-      // Smoothly interpolate distance from ball center
-      club.dist += (targetDist - club.dist) * 0.16;
-
-      // Target position of the club relative to the ball
-      const targetClubX = ball.x - Math.cos(club.angle) * club.dist;
-      const targetClubY = ball.y - Math.sin(club.angle) * club.dist;
-
-      // Smoothly glide the club's physical x, y to its ball-relative target position
-      club.x += (targetClubX - club.x) * 0.15;
-      club.y += (targetClubY - club.y) * 0.15;
+      // Smoothly glide the club head (x, y) to its target position
+      club.x += (targetClubX - club.x) * 0.20;
+      club.y += (targetClubY - club.y) * 0.20;
     }
   }
 
@@ -1174,43 +1340,101 @@ function createGame(startLevel = 1, startScore = 0, startMaxStrokes = 3) {
 
     // Obstacles rendering
     obstacles.forEach(obs => {
-      if (currentTheme === 'classic') {
-        // Wooden post blocks with wood grain texture look
-        ctx.fillStyle = '#7a4d24'; // mahogany
+      if (obs.type === 'stroke') {
+        // Red Spike Penalty Hazard (-1 stroke)
+        ctx.fillStyle = '#990022';
         ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
-
-        ctx.strokeStyle = '#4d2d14'; // dark wood frame
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#ff0055';
+        ctx.lineWidth = 2;
         ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
 
-        // Highlight cap lines
-        ctx.strokeStyle = '#a66a33';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(obs.x + 3, obs.y + 3, obs.w - 6, obs.h - 6);
-      } else {
-        // Glowing hot arcade walls
-        ctx.fillStyle = '#ff007f';
-        ctx.shadowBlur = 6;
-        ctx.shadowColor = '#ff007f';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText("⚡ -1 STROKE", obs.x + obs.w / 2, obs.y + obs.h / 2);
+      } else if (obs.type === 'origin') {
+        // Cyber Blue Return to Origin Trap
+        ctx.fillStyle = '#004466';
         ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+        ctx.strokeStyle = '#00f0ff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
 
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(obs.x + 3, obs.y + 3, obs.w - 6, obs.h - 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText("🌀 ORIGIN WARP", obs.x + obs.w / 2, obs.y + obs.h / 2);
+      } else if (obs.type === 'capacity') {
+        // Deep Purple Capacity Drain Trap (-5 trials)
+        ctx.fillStyle = '#440066';
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+        ctx.strokeStyle = '#9d00ff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText("📉 -5 TRIALS", obs.x + obs.w / 2, obs.y + obs.h / 2);
+      } else if (obs.type === 'regress') {
+        // Crimson Level Regress Trap (-3 levels)
+        ctx.fillStyle = '#660011';
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+        ctx.strokeStyle = '#ff0033';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText("⚠️ -3 LVLS", obs.x + obs.w / 2, obs.y + obs.h / 2);
+      } else {
+        // Standard wall / slider
+        if (currentTheme === 'classic') {
+          ctx.fillStyle = '#7a4d24';
+          ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+
+          ctx.strokeStyle = '#4d2d14';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+
+          ctx.strokeStyle = '#a66a33';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(obs.x + 3, obs.y + 3, obs.w - 6, obs.h - 6);
+        } else {
+          ctx.fillStyle = '#ff007f';
+          ctx.shadowBlur = 6;
+          ctx.shadowColor = '#ff007f';
+          ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(obs.x + 3, obs.y + 3, obs.w - 6, obs.h - 6);
+        }
       }
     });
 
-    // Aiming active pulsing cue indicator (Intuitive UX helper)
-    if (aimingTriggered && !isDragging && (ball.vx === 0 && ball.vy === 0)) {
+    // Control Zone guide line and hint text when ball is stationary
+    if (!isDragging && ball.vx === 0 && ball.vy === 0 && !ball.isSinking) {
       ctx.save();
-      const pulseRadius = ball.radius + 10 + Math.sin(Date.now() * 0.008) * 2.5;
-      ctx.strokeStyle = (currentTheme === 'classic') ? 'rgba(212, 175, 55, 0.55)' : 'rgba(0, 240, 255, 0.65)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
+      const zoneY = V_HEIGHT / 2;
+      ctx.strokeStyle = (currentTheme === 'classic') ? 'rgba(212, 175, 55, 0.22)' : 'rgba(0, 240, 255, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.arc(ball.x, ball.y, pulseRadius, 0, Math.PI * 2);
+      ctx.moveTo(wallL + 10, zoneY);
+      ctx.lineTo(wallR - 10, zoneY);
       ctx.stroke();
+
+      ctx.fillStyle = (currentTheme === 'classic') ? 'rgba(212, 175, 55, 0.45)' : 'rgba(0, 240, 255, 0.45)';
+      ctx.font = '10px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText("▲ PLAYING FIELD  |  ▼ CONTROL ZONE — DRAG TO AIM", V_WIDTH / 2, zoneY + 16);
       ctx.restore();
     }
 
